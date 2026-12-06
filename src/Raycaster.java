@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import javax.imageio.ImageIO;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+
 
 
 public class Raycaster extends JFrame implements Runnable, KeyListener {
@@ -22,6 +24,9 @@ public class Raycaster extends JFrame implements Runnable, KeyListener {
     private static final int FOG_COLOR = 0x101216;
     private static final double FOG_START = -3.0;
     private static final double FOG_END = 7.0;
+    private static int BULLETS = 20;
+
+    private final double[] zBuffer = new double[WIDTH];
 
     private static boolean pause = false;
 
@@ -167,6 +172,7 @@ public class Raycaster extends JFrame implements Runnable, KeyListener {
 
 
         JButton A = createToggleButton("A", () -> Interact());
+        JButton B = createToggleButton("B", () -> fireBullets());
 
 
         ButtonPad.add(new JLabel());
@@ -178,13 +184,16 @@ public class Raycaster extends JFrame implements Runnable, KeyListener {
         ButtonPad.add(A);
 
         ButtonPad.add(new JLabel());
-        ButtonPad.add(new JLabel());
+        ButtonPad.add(B);
         ButtonPad.add(new JLabel());
 
 
         addKeyListener(this);
         setVisible(true);
         createTextures();
+
+        SpawnZombies spawner = new SpawnZombies();
+        spawner.SpawnWave(5, posX, posY, FOG_END * 2, map, zombies);
 
         pack();
         setLocationRelativeTo(null);
@@ -349,6 +358,7 @@ public class Raycaster extends JFrame implements Runnable, KeyListener {
 
             }
 
+
         }
 
 
@@ -432,16 +442,17 @@ public class Raycaster extends JFrame implements Runnable, KeyListener {
 
             // 4. Calculate perpendicular distance (prevents fisheye distortion)
             double perpWallDist = (side == 0) ? (sideDistX - deltaDistX) : (sideDistY - deltaDistY);
+            zBuffer[x] = perpWallDist; // hides sprites if behind wall
 
             // Calculate height of vertical wall stripe to draw on screen
             int lineHeight = (int) (HEIGHT / perpWallDist);
             int drawStart = Math.max(0, -lineHeight / 2 + HEIGHT / 2);
             int drawEnd = Math.min(HEIGHT - 1, lineHeight / 2 + HEIGHT / 2);
 
-            // 5. Texture Mapping Calculations
+            // Texture Mapping Calculations
             int texNum = map[mapX][mapY];
 
-            // Exact fractional position where the ray hit the wall (0.0 to 1.0)
+            // Exact position where the ray hit the wall (0.0 to 1.0)
             double wallX = (side == 0) ? (posY + perpWallDist * rayDirY) : (posX + perpWallDist * rayDirX);
             wallX -= Math.floor(wallX);
 
@@ -449,7 +460,7 @@ public class Raycaster extends JFrame implements Runnable, KeyListener {
                 wallX -= doorOffset[mapX][mapX];
             }
 
-            // X-coordinate on the texture
+            // X coordinate on the texture
             int texX = (int) (wallX * TEX_SIZE);
             if (side == 0 && rayDirX > 0) texX = TEX_SIZE - texX - 1;
             if (side == 1 && rayDirY < 0) texX = TEX_SIZE - texX - 1;
@@ -473,6 +484,93 @@ public class Raycaster extends JFrame implements Runnable, KeyListener {
                 color = applyFog(color, perpWallDist);
                 pixels[y * WIDTH + x] = color;
 
+
+
+            }
+
+            for (Bullet b : bullets) {
+
+                //pos on camera
+                double spriteX = b.x - posX;
+                double spriteY = b.y - posY;
+
+                double intDet = 1.0 / (planeX * dirY - dirX * planeY);
+                double transformX = intDet * (dirY * spriteX - dirX * spriteY);
+                double transformY = intDet * (-planeY * spriteX + planeX * spriteY);
+
+                if (transformY <= 1) continue;
+
+                int spriteScreenX = (int) ((WIDTH / 2.0) * (1.0 + transformX / transformY));
+                int spriteHeight = Math.abs((int) (HEIGHT / transformY * 0.25));
+                int spriteWidth = spriteHeight;
+
+                int drawStartY = Math.max(0, -spriteHeight / 2 + HEIGHT / 2);
+                int drawEndY = Math.min(HEIGHT - 1, spriteHeight / 2 + HEIGHT / 2);
+
+                int drawStartX = Math.max(0, -spriteWidth / 2 + spriteScreenX);
+                int drawEndX = Math.min(WIDTH - 1, spriteWidth / 2 + spriteScreenX);
+
+                for (int stripe = drawStartX; stripe <= drawEndX; stripe++) {
+
+                    if (transformY < zBuffer[stripe]) {
+
+                        double nx = (stripe - (spriteScreenX - spriteWidth / 2)) / (spriteWidth / 2) - 1;
+
+                        for (int y3 = drawStartY; y3 < drawEndY; y3++) {
+                            double ny = (y3 - (HEIGHT / 2.0 - spriteHeight / 2.0)) / (spriteHeight / 2.0) - 1.0;
+
+                            if (nx * nx + ny * ny <= 1.0) {
+
+                                int bulletColor = applyFog(0xFFCC22, transformY);
+                                pixels[y3 * WIDTH + stripe] = bulletColor;
+                            }
+                        }
+
+
+                    }
+                }
+            }
+        }
+        for (Bullet b : bullets) {
+
+            //pos on camera
+            double spriteX = b.x - posX;
+            double spriteY = b.y - posY;
+
+            double intDet = 1.0 / (planeX * dirY - dirX * planeY);
+            double transformX = intDet * (dirY * spriteX - dirX * spriteY);
+            double transformY = intDet * (-planeY * spriteX + planeY * spriteY);
+
+            if (transformY <= 1) continue;
+
+            int spriteScreenX = (int) ((WIDTH / 2.0) * (1.0 + transformX / transformY));
+            int spriteHeight = Math.abs((int) (HEIGHT / transformY * 0.25));
+            int spriteWidth = spriteHeight;
+
+            int drawStartY = Math.max(0, -spriteHeight / 2 + HEIGHT / 2);
+            int drawEndY = Math.min(HEIGHT - 1, spriteHeight / 2 + HEIGHT / 2);
+
+            int drawStartX = Math.max(0, -spriteWidth / 2 + spriteScreenX);
+            int drawEndX = Math.min(WIDTH - 1, spriteWidth / 2 + HEIGHT / 2);
+
+            for (int stripe = drawStartX; stripe <= drawEndX; stripe++) {
+
+                if (transformY < zBuffer[stripe]) {
+
+                    double nx = stripe - (spriteScreenX - spriteWidth / 2) / (spriteWidth -1);
+
+                    for (int y3 = drawStartY; y3 < drawEndY; y3++) {
+                        double ny = (y3 - (HEIGHT / 2.0 - spriteHeight / 2.0)) / (spriteHeight / 2.0) - 1.0;
+
+                        if (nx * nx + ny * ny <= zBuffer[stripe]) {
+
+                            int bulletColor = applyFog(0xFFCC22, transformY);
+                            pixels[y3 * WIDTH + stripe] = bulletColor;
+                        }
+                    }
+
+
+                }
             }
         }
     }
@@ -521,6 +619,22 @@ public class Raycaster extends JFrame implements Runnable, KeyListener {
                 }
             }
         }
+        for (int i = bullets.size() - 1; i >= 0; i--) {
+            Bullet b = bullets.get(i);
+
+            double nextX = b.x + b.vx * dt;
+            double nextY = b.y + b.vy * dt;
+
+            int gridX = (int) nextX;
+            int gridY = (int) nextY;
+
+            if (gridX < 0 || gridX >= map.length || gridY < 0 || gridY >= map[0].length || !canWalk(gridX, gridY)) {
+                bullets.remove(i);
+            } else {
+                b.x = nextX;
+                b.y = nextY;
+            }
+        }
     }
 
     private void rotate(double angle) {
@@ -548,9 +662,15 @@ public class Raycaster extends JFrame implements Runnable, KeyListener {
             }
 
             Graphics g = gameScreen.getGraphics();
-            if (g != null) {
-                g.drawImage(screenBuffer, 0, 0, null);
-                g.dispose();
+            if (!pause) {
+                if (g != null) {
+                    g.drawImage(screenBuffer, 0, 0, null);
+                    g.dispose();
+                }
+            } else {
+                if (g != null) {
+                    g.drawImage(icon.getImage(), 0, 0, WIDTH, HEIGHT, null);
+                g.dispose();}
             }
             try {
                 Thread.sleep(10);
@@ -576,6 +696,7 @@ public class Raycaster extends JFrame implements Runnable, KeyListener {
             case KeyEvent.VK_LEFT -> rotLeft = true;
             case KeyEvent.VK_RIGHT -> rotRight = true;
             case KeyEvent.VK_E -> Interact();
+            case KeyEvent.VK_SPACE -> fireBullets();
         }
     }
 
@@ -589,6 +710,70 @@ public class Raycaster extends JFrame implements Runnable, KeyListener {
             case KeyEvent.VK_RIGHT -> rotRight = false;
         }
     }
+
+
+
+
+
+    //!BULLETS!
+    private static class Bullet {
+        double x, y;
+        double vx, vy;
+        boolean alive = true;
+
+        Bullet(double x, double y, double dirX, double dirY, double speed) {
+            this.x = x;
+            this.y = y;
+            this.vx = dirX * speed;
+            this.vy = dirY * speed;
+        }
+    }
+    private final List<Bullet> bullets = new CopyOnWriteArrayList<>();
+    public void fireBullets() {
+             if (BULLETS > 0) {
+                 double bulletSpeed = 12.0;
+                 BULLETS -= 1;
+                 bullets.add(new Bullet(posX, posY, dirX, dirY, bulletSpeed));
+        }
+    }
+
+    //!ZOMBIES!
+
+    private static class Zombie {
+        double x, y;
+        int hp = 3;
+
+        Zombie(double x, double y) {
+            this.x = x;
+            this.y = y;
+        }
+    }
+
+    private final List<Zombie> zombies = new CopyOnWriteArrayList<>();
+
+    public static class SpawnZombies {
+        private final java.util.Random rand = new java.util.Random();
+
+
+        public void SpawnWave(int count, double playerX, double playerY, double maxRadius, int[][] worldMap, List<Zombie> zombieList) {
+            int spawned = 0;
+            int attempts = 0;
+
+            while (spawned < count && attempts < 500) {
+                attempts++;
+                int rx = rand.nextInt(worldMap.length);
+                int ry = rand.nextInt(worldMap[0].length);
+
+                if (worldMap[rx][ry] == 0) {
+                    double distToPlayer = Math.hypot(rx + 0.5, ry + 0.5);
+                    spawned++;
+                }
+            }
+        }
+
+
+    }
+
 
     @Override
     public void keyTyped(KeyEvent e) {
