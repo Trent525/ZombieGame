@@ -1,0 +1,8 @@
+<component name="ArtifactManager">
+  <artifact type="jar" name="RaycastingGame:jar">
+    <output-path>$PROJECT_DIR$/out/artifacts/RaycastingGame_jar</output-path>
+    <root id="archive" name="RaycastingGame.jar">
+      <element id="module-output" name="RaycastingGame" />
+    </root>
+  </artifact>
+</component>
