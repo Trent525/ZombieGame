@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Raycasting Game</title>
+    <script src="https://leaningtech.com"></script>
+    <style>
+      body {
+        margin: 0;
+        background-color: #0d0d0d;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        height: 100vh;
+        overflow: hidden;
+      }
+    </style>
+  </head>
+  <body>
+    <script type="module">
+      // Update '17' if your project uses Java 8, 11, or 21
+      await cheerpjInit({ version: 17 });
+
+      // Update 800, 600 to match your JFrame's exact width and height
+      cheerpjCreateDisplay(800, 600);
+
+      await cheerpjRunJar("/app/RaycastingGame.jar");
+    </script>
+  </body>
+</html>
