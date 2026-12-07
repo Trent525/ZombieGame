@@ -518,50 +518,6 @@ public class Raycaster extends JFrame implements Runnable, KeyListener {
 
 
         }
-
-        for (Bullet b : bullets) {
-
-            //pos on camera
-            double spriteX = b.x - posX;
-            double spriteY = b.y - posY;
-
-            double intDet = 1.0 / (planeX * dirY - dirX * planeY);
-            double transformX = intDet * (dirY * spriteX - dirX * spriteY);
-            double transformY = intDet * (-planeY * spriteX + planeY * spriteY);
-
-            if (transformY <= 1) continue;
-
-            int spriteScreenX = (int) ((WIDTH / 2.0) * (1.0 + transformX / transformY));
-            int spriteHeight = Math.abs((int) (HEIGHT / transformY * 0.25));
-            int spriteWidth = spriteHeight;
-
-            int drawStartY = Math.max(0, -spriteHeight / 2 + HEIGHT / 2);
-            int drawEndY = Math.min(HEIGHT - 1, spriteHeight / 2 + HEIGHT / 2);
-
-            int drawStartX = Math.max(0, -spriteWidth / 2 + spriteScreenX);
-            int drawEndX = Math.min(WIDTH - 1, spriteWidth / 2 + HEIGHT / 2);
-
-            for (int stripe = drawStartX; stripe <= drawEndX; stripe++) {
-
-                if (transformY < zBuffer[stripe]) {
-
-                    double nx = stripe - (spriteScreenX - spriteWidth / 2) / (spriteWidth -1);
-
-                    for (int y3 = drawStartY; y3 < drawEndY; y3++) {
-                        double ny = (y3 - (HEIGHT / 2.0 - spriteHeight / 2.0)) / (spriteHeight / 2.0) - 1.0;
-
-                        if (nx * nx + ny * ny <= zBuffer[stripe]) {
-
-                            int bulletColor = applyFog(0xFFCC22, transformY);
-                            pixels[y3 * WIDTH + stripe] = bulletColor;
-                        }
-                    }
-
-
-                }
-            }
-        }
-
         List<Zombie> sortedZombies = new ArrayList<>(zombies);
         sortedZombies.sort((z1, z2) -> Double.compare(
                 Math.hypot(posX - z2.x, posY - z2.y),
@@ -608,6 +564,49 @@ public class Raycaster extends JFrame implements Runnable, KeyListener {
                             pixels[y * WIDTH + stripe] = applyFog(color & 0x00FFFFFF, transformY);
                         }
                     }
+                }
+            }
+        }
+
+        for (Bullet b : bullets) {
+
+            //pos on camera
+            double spriteX = b.x - posX;
+            double spriteY = b.y - posY;
+
+            double intDet = 1.0 / (planeX * dirY - dirX * planeY);
+            double transformX = intDet * (dirY * spriteX - dirX * spriteY);
+            double transformY = intDet * (-planeY * spriteX + planeX * spriteY);
+
+            if (transformY <= 1) continue;
+
+            int spriteScreenX = (int) ((WIDTH / 2.0) * (1.0 + transformX / transformY));
+            int spriteHeight = Math.abs((int) (HEIGHT / transformY * 0.25));
+            int spriteWidth = spriteHeight;
+
+            int drawStartY = Math.max(0, -spriteHeight / 2 + HEIGHT / 2);
+            int drawEndY = Math.min(HEIGHT - 1, spriteHeight / 2 + HEIGHT / 2);
+
+            int drawStartX = Math.max(0, -spriteWidth / 2 + spriteScreenX);
+            int drawEndX = Math.min(WIDTH - 1, spriteWidth / 2 + spriteScreenX);
+
+            for (int stripe = drawStartX; stripe <= drawEndX; stripe++) {
+
+                if (transformY < zBuffer[stripe]) {
+
+                    double nx = (stripe - (spriteScreenX - spriteWidth / 2.0)) / (spriteWidth / 2.0) - 1.0;
+
+                    for (int y3 = drawStartY; y3 < drawEndY; y3++) {
+                        double ny = (y3 - (HEIGHT / 2.0 - spriteHeight / 2.0)) / (spriteHeight / 2.0) - 1.0;
+
+                        if (nx * nx + ny * ny <= 1) {
+
+                            int bulletColor = applyFog(0xFFCC22, transformY);
+                            pixels[y3 * WIDTH + stripe] = bulletColor;
+                        }
+                    }
+
+
                 }
             }
         }
