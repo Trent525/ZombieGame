@@ -30,6 +30,14 @@ public class Raycaster extends JFrame implements Runnable, KeyListener {
 
     private static boolean pause = false;
 
+    //playerStats
+    private int playerHP = 100;
+    private int maxHP = 100;
+    private int wave = 1;
+    private double damageFlash = 0.0; // flashes red when bitten
+    private boolean gameOver = false;
+
+
     // 2D Grid Map (0 = empty space, 1-3 = different wall textures)
     private final int[][] map = {
             {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1},
@@ -98,6 +106,8 @@ public class Raycaster extends JFrame implements Runnable, KeyListener {
     }
 
     private final List<int[]> textures = new ArrayList<>();
+    private final int[] zombieTexture = new int[TEX_SIZE * TEX_SIZE];
+
 
     // Input states
     private boolean up, down, rotLeft, rotRight;
@@ -263,6 +273,24 @@ public class Raycaster extends JFrame implements Runnable, KeyListener {
             }
             textures.add(pixelData);
         }
+        // loads zombie texture
+        try {
+            var stream = getClass().getResourceAsStream("/textures/entity/Zombie.png");
+            if (stream == null) throw new IllegalArgumentException("Zombie tex not found");
+            BufferedImage rawImg = ImageIO.read(stream);
+
+            // Resize to 64x64
+            BufferedImage scaledImg = new BufferedImage(TEX_SIZE, TEX_SIZE, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g = scaledImg.createGraphics();
+            g.drawImage(rawImg, 0, 0, TEX_SIZE, TEX_SIZE, null);
+            g.dispose();
+
+            scaledImg.getRGB(0, 0, TEX_SIZE, TEX_SIZE, zombieTexture, 0, TEX_SIZE);
+        } catch (Exception e) {
+            System.err.println("Failed to load Zombie.png: " + e.getMessage());
+            Arrays.fill(zombieTexture, 0xFF228833); // Fallback solid green if missing
+        }
+
 
     }
 
@@ -488,49 +516,9 @@ public class Raycaster extends JFrame implements Runnable, KeyListener {
 
             }
 
-            for (Bullet b : bullets) {
 
-                //pos on camera
-                double spriteX = b.x - posX;
-                double spriteY = b.y - posY;
-
-                double intDet = 1.0 / (planeX * dirY - dirX * planeY);
-                double transformX = intDet * (dirY * spriteX - dirX * spriteY);
-                double transformY = intDet * (-planeY * spriteX + planeX * spriteY);
-
-                if (transformY <= 1) continue;
-
-                int spriteScreenX = (int) ((WIDTH / 2.0) * (1.0 + transformX / transformY));
-                int spriteHeight = Math.abs((int) (HEIGHT / transformY * 0.25));
-                int spriteWidth = spriteHeight;
-
-                int drawStartY = Math.max(0, -spriteHeight / 2 + HEIGHT / 2);
-                int drawEndY = Math.min(HEIGHT - 1, spriteHeight / 2 + HEIGHT / 2);
-
-                int drawStartX = Math.max(0, -spriteWidth / 2 + spriteScreenX);
-                int drawEndX = Math.min(WIDTH - 1, spriteWidth / 2 + spriteScreenX);
-
-                for (int stripe = drawStartX; stripe <= drawEndX; stripe++) {
-
-                    if (transformY < zBuffer[stripe]) {
-
-                        double nx = (stripe - (spriteScreenX - spriteWidth / 2)) / (spriteWidth / 2) - 1;
-
-                        for (int y3 = drawStartY; y3 < drawEndY; y3++) {
-                            double ny = (y3 - (HEIGHT / 2.0 - spriteHeight / 2.0)) / (spriteHeight / 2.0) - 1.0;
-
-                            if (nx * nx + ny * ny <= 1.0) {
-
-                                int bulletColor = applyFog(0xFFCC22, transformY);
-                                pixels[y3 * WIDTH + stripe] = bulletColor;
-                            }
-                        }
-
-
-                    }
-                }
-            }
         }
+
         for (Bullet b : bullets) {
 
             //pos on camera
@@ -573,6 +561,56 @@ public class Raycaster extends JFrame implements Runnable, KeyListener {
                 }
             }
         }
+
+        List<Zombie> sortedZombies = new ArrayList<>(zombies);
+        sortedZombies.sort((z1, z2) -> Double.compare(
+                Math.hypot(posX - z2.x, posY - z2.y),
+                Math.hypot(posX - z1.x, posY - z1.y)
+        ));
+
+        for (Zombie z : sortedZombies) {
+            double spriteX = z.x - posX;
+            double spriteY = z.y - posY;
+
+            double invDet = 1.0 / (planeX * dirY - dirX * planeY);
+            double transformX = invDet * (dirY * spriteX - dirX * spriteY);
+            double transformY = invDet * (-planeY * spriteX + planeX * spriteY);
+
+            if (transformY <= 0.2) continue;
+
+            int spriteScreenX = (int) ((WIDTH / 2.0) * (1.0 + transformX / transformY));
+            int spriteHeight = Math.abs((int) (HEIGHT / transformY * 0.85));
+            int spriteWidth = Math.abs((int) (HEIGHT / transformY * 0.45));
+
+            // ---> YOUR SNIPPET GOES RIGHT HERE <---
+            int drawStartY = Math.max(0, -spriteHeight / 2 + HEIGHT / 2);
+            int drawEndY = Math.min(HEIGHT - 1, spriteHeight / 2 + HEIGHT / 2);
+            int drawStartX = Math.max(0, -spriteWidth / 2 + spriteScreenX);
+            int drawEndX = Math.min(WIDTH - 1, spriteWidth / 2 + spriteScreenX);
+
+            for (int stripe = drawStartX; stripe < drawEndX; stripe++) {
+                // Calculate horizontal texture pixel (0-63)
+                int texX = (int) (256 * (stripe - (-spriteWidth / 2 + spriteScreenX)) * TEX_SIZE / spriteWidth) / 256;
+
+                if (transformY > 0 && stripe >= 0 && stripe < WIDTH && transformY < zBuffer[stripe]) {
+                    for (int y = drawStartY; y < drawEndY; y++) {
+                        int d = (y) * 256 - HEIGHT * 128 + spriteHeight * 128;
+                        int texY = ((d * TEX_SIZE) / spriteHeight) / 256;
+
+                        int color = zombieTexture[TEX_SIZE * texY + texX];
+
+                        // Check transparency: top 8 bits (>>> 24) are Alpha. If 0, pixel is invisible!
+                        if ((color >>> 24) != 0) {
+                            // Flash red tint if zombie is hurt (hp < 3)
+                            if (z.hp < 3) {
+                                color = (color & 0xFF0000) | ((color & 0x00FFFF) >> 1);
+                            }
+                            pixels[y * WIDTH + stripe] = applyFog(color & 0x00FFFFFF, transformY);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private boolean canWalk(int x, int y) {
@@ -584,6 +622,33 @@ public class Raycaster extends JFrame implements Runnable, KeyListener {
     private void update(double dt) {
         double moveSpeed = 3.5 * dt;
         double rotSpeed = 2.5 * dt;
+
+
+
+        double zombieSpeed = 1.4 * dt;
+        for (Zombie z : zombies) {
+            double dx = posX - z.x;
+            double dy = posY - z.y;
+            double dist = Math.hypot(dx, dy);
+
+            if (dist > 0.6) {
+                double stepX = (dx / dist) * zombieSpeed;
+                double stepY = (dy / dist) * zombieSpeed;
+                if (canWalk((int) (z.x + stepX), (int) z.y)) z.x += stepX;
+                if (canWalk((int) z.x, (int) (z.y + stepY))) z.y += stepY;
+            }
+
+            if (z.attackCooldown > 0) z.attackCooldown -= dt;
+
+            if (dist <= 0.8 && z.attackCooldown <= 0) {
+                playerHP = Math.max(0, playerHP - 15);
+                z.attackCooldown = 1.0;
+                damageFlash = 0.6;
+                if (playerHP <= 0) gameOver = true;
+            }
+        }
+
+
 
 
         // Forward / Backward
@@ -742,6 +807,7 @@ public class Raycaster extends JFrame implements Runnable, KeyListener {
     private static class Zombie {
         double x, y;
         int hp = 3;
+        double attackCooldown = 0.0;
 
         Zombie(double x, double y) {
             this.x = x;
@@ -766,7 +832,10 @@ public class Raycaster extends JFrame implements Runnable, KeyListener {
 
                 if (worldMap[rx][ry] == 0) {
                     double distToPlayer = Math.hypot(rx + 0.5, ry + 0.5);
-                    spawned++;
+                    if (distToPlayer >= FOG_END && distToPlayer <= maxRadius) {
+                        zombieList.add(new Zombie(rx +0.5, ry +0.5));
+                        spawned++;
+                    }
                 }
             }
         }
